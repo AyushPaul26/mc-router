@@ -195,10 +195,18 @@ func infoForSts(sts *apps.StatefulSet) string {
 	)
 }
 
+// Informers send a tombstone when the final delete event was missed.
+func unwrapK8sDeletion(obj any) any {
+	if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+		return tombstone.Obj
+	}
+	return obj
+}
+
 func (w *K8sWatcher) handleDeleteStatefulSet() func(obj any) {
 	return func(obj any) {
-		statefulSet, ok := obj.(*apps.StatefulSet)
-		if !ok {
+		statefulSet, ok := unwrapK8sDeletion(obj).(*apps.StatefulSet)
+		if !ok || statefulSet == nil {
 			return
 		}
 		logrus.WithField("statefulSet", infoForSts(statefulSet)).
@@ -249,9 +257,12 @@ func (w *K8sWatcher) handleUpdate(oldObj any, newObj any) {
 	}
 }
 
-// obj is expected to be a *v1.Service
 func (w *K8sWatcher) handleDelete(obj any) {
-	routableServices := w.extractRoutableServices(obj)
+	service, ok := unwrapK8sDeletion(obj).(*core.Service)
+	if !ok || service == nil {
+		return
+	}
+	routableServices := w.extractRoutableServices(service)
 	for _, routableService := range routableServices {
 		if routableService != nil {
 			logrus.WithField("routableService", routableService).Debug("DELETE")
